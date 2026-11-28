@@ -34,3 +34,5 @@ MIT licensed. The `.gitignore` includes the full GitHub main-branch Global/Linux
 ## Arcade metadata
 
 See [docs/arcade-metadata.md](docs/arcade-metadata.md) for the game-owned manifest and screenshot provenance.
+
+Author the engine and browser UI in engine.ts and game.ts. Run npm ci, npm run typecheck and npm run build, then commit the generated JavaScript used by the static Pages entry.
