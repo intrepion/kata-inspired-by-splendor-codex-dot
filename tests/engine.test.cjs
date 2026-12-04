@@ -296,3 +296,39 @@ test("malformed public or acquired patron saves are rejected before rendering", 
     }
   }
 });
+
+test("save restore rejects malformed seating, turn metadata and inventories", () => {
+  const corruptions = [
+    ["v1 cannot seat four artisans", (s) => { s.version = 1; }],
+    ["non-integer starting seat", (s) => { s.first = 0.5; }],
+    ["negative current seat", (s) => { s.current = -1; }],
+    ["negative turn count", (s) => { s.turn = -1; }],
+    ["fractional turn count", (s) => { s.turn = 1.5; }],
+    ["non-boolean final round", (s) => { s.final = "false"; }],
+    ["unknown phase", (s) => { s.phase = "waiting"; }],
+    ["missing decks", (s) => { s.decks = null; }],
+    ["missing market tier", (s) => { s.market.pop(); }],
+    ["invalid market card", (s) => { s.market[0][0].tier = 4; }],
+    ["negative card cost", (s) => { s.market[0][0].cost.azure = -1; }],
+    ["negative token balance", (s) => { s.players[0].tokens.azure = -1; }],
+    ["too many reserved plans", (s) => { s.players[0].reserved = s.market[0].slice(); }],
+    ["malformed log entry", (s) => { s.log.push(0); }],
+    ["winner outside the table", (s) => { s.winners = [4]; }],
+  ];
+  for (const [reason, corrupt] of corruptions) {
+    const save = structuredClone(E.create(28, 2));
+    corrupt(save);
+    A.equal(E.restore(save), null, reason);
+  }
+});
+
+test("restored save can be edited without mutating the input snapshot", () => {
+  const source = structuredClone(E.create(28, 2));
+  const restored = E.restore(source);
+  A.notEqual(restored, source);
+  A.deepEqual(restored, source);
+  restored.players[0].tokens.azure++;
+  restored.market[0].pop();
+  A.equal(source.players[0].tokens.azure, 0);
+  A.equal(source.market[0].length, 4);
+});
