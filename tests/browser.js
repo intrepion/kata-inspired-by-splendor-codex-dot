@@ -77,6 +77,149 @@ document.getElementById("run").onclick = async () => {
     );
   }
   try {
+    await test("Keyboard collection and optional dialogs follow normal controls", async () => {
+      start(19);
+      const key = (key) => {
+        const target = d.activeElement;
+        return target.dispatchEvent(new w.KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
+      };
+      d.activeElement.blur();
+      check(key("Enter"), "Enter does nothing with no legal selection");
+      check(!key("h") && $("help-dialog").open, "H opens handbook");
+      check(key("1"), "Gameplay shortcuts do not run through the dialog");
+      const help = $("help-dialog");
+      help.dispatchEvent(new w.Event("cancel", {cancelable: true}));
+      help.close();
+      await wait(25);
+      d.activeElement.blur();
+      for (const label of ["1", "1", "2", "2", "1", "3", "4", "5"]) key(label);
+      check($("take-summary").textContent.includes("Pearl + Jade + Coral"), "Double switch, removal, and three selected");
+      check(!d.getElementById("gem-ink").classList.contains("selected"), "Fourth color stays unselected");
+      check(!key("Enter"), "Enter collects the selected gems");
+      stop();
+      check(T.getState().turn === 1, "One keyboard turn completed");
+
+      start(21);
+      $("gem-pearl").focus();
+      check(key("1"), "Focused button retains normal keyboard behavior");
+      click("hint");
+      check($("guidance").textContent.includes("Suggested gems"), "Hint selects legal collection");
+      check(T.getState().turn === 0, "Hint does not spend the turn");
+      click("clear");
+      check($("take").disabled, "Clearing restores disabled collect");
+      click("take");
+      click("pass");
+      check(T.getState().turn === 0, "Unavailable controls leave the turn unchanged");
+    });
+
+    await test("Hints inspect attainable builds and reserves without spending a turn", async () => {
+      const s = E.create(44);
+      const p = s.players[0];
+      p.tokens = {...E.bag(2), gold: 0};
+      for (const k of E.colors) s.bank[k] -= 2;
+      let target = E.choose(E.view(s, 0));
+      check(target.type === "buy", "Fixture has a build suggestion");
+      T.load(s);
+      stop();
+      click("hint");
+      check($("card-message").textContent.includes("Suggested move: build"), "Build hint opens the plan");
+      check(T.getState().turn === 0, "Build hint leaves the turn unchanged");
+      $("card-dialog").close();
+
+      const empty = E.create(44);
+      for (const k of E.keys) {
+        empty.players[1].tokens[k] = empty.bank[k];
+        empty.bank[k] = 0;
+      }
+      target = E.choose(E.view(empty, 0));
+      check(target.type === "reserve" && target.id, "Fixture has a market reserve suggestion");
+      T.load(empty);
+      stop();
+      click("hint");
+      check($("card-message").textContent.includes("Suggested move: reserve"), "Reserve hint opens the plan");
+      check($("reserve").textContent.includes("gold supply empty"), "Empty gold supply explained");
+      $("card-dialog").close();
+      const deck = d.querySelector('[data-deck="2"]');
+      deck.click();
+      stop();
+      const reserved = T.getState().players[0].reserved;
+      check(reserved.length === 1 && !reserved[0].public && reserved[0].tier === 2, "Deck button reserves a hidden plan");
+      check(T.getState().players[0].tokens.gold === 0, "Nothing granted from an empty gold supply");
+
+      const noMoves = structuredClone(empty);
+      noMoves.players[0].reserved = noMoves.decks[0].splice(0, 3);
+      T.load(noMoves);
+      stop();
+      click("hint");
+      check(!$("card-dialog").open && !$("pass").hidden, "Pass-only hint does not open a plan");
+
+      T.load(E.create(44, 1));
+      stop();
+      card(T.getState().market[0][0].id).click();
+      check($("card-message").textContent.includes("while the Automaton plays"), "Inspection during AI turn is read-only");
+      $("card-dialog").close();
+      $("hint").onclick();
+      check(!$("card-dialog").open, "No hint while the automaton is active");
+    });
+
+    await test("Result, empty patrons and stale inputs leave save state consistent", async () => {
+      const s = E.create(27);
+      const id = s.market[0][0].id;
+      s.phase = "done";
+      s.winners = [2];
+      s.patrons = [];
+      T.load(s);
+      stop();
+      check($("patrons").textContent.includes("All patrons have found"), "Empty patron row explained");
+      check($("result-title").textContent.includes(E.playerName(2)), "Single automaton winner named");
+      click("replay");
+      check($("restart-dialog").open, "Replay asks before replacing the save");
+      click("confirm-restart");
+      T.advance({type: "pass"});
+      check(T.getState() === null, "Stale action cannot create a match");
+      $("starter").value = "3";
+      $("player-count").value = "2";
+      $("player-count").dispatchEvent(new w.Event("change", {bubbles: true}));
+      check($("starter").value === "0", "Seat unavailable after reducing table size resets");
+      $("player-count").value = "4";
+      $("player-count").dispatchEvent(new w.Event("change", {bubbles: true}));
+
+      start(21);
+      T.advance({type: "pass"});
+      check($("guidance").textContent.includes("not legal"), "Rejected action is explained without advancing");
+      const plan = card(T.getState().market[0][0].id);
+      plan.dataset.card = id + "-missing";
+      plan.click();
+      check(!$("card-dialog").open, "Stale plan ID cannot open a card");
+      plan.dataset.card = T.getState().market[0][0].id;
+      plan.click();
+      check($("buy").disabled, "Cannot buy a plan with no tokens");
+      $("buy").onclick();
+      check(T.getState().turn === 0, "Disabled purchase does not advance");
+      $("card-dialog").close();
+    });
+
+    await test("Token return waits for the exact count, including when a color runs out", async () => {
+      const s = E.create(44);
+      s.players[0].tokens = {...E.bag(2), gold: 0};
+      for (const k of E.colors) s.bank[k] -= 2;
+      const pending = E.apply(s, {type: "take", colors: ["pearl", "azure", "jade"]});
+      T.load(pending);
+      stop();
+      $("confirm-return").onclick();
+      check(T.getState().phase === "return", "Disabled confirm does not close or advance");
+      const add = (color) => d.querySelector(`[data-return="${color}"][data-delta="1"]`);
+      add("ink").click();
+      add("ink").click();
+      check(add("ink").disabled, "Cannot return more ink than held");
+      check($("confirm-return").disabled, "Running out of a color does not complete the return");
+      add("pearl").click();
+      check(d.activeElement === $("confirm-return"), "Exact count puts keyboard focus on confirm");
+      click("confirm-return");
+      stop();
+      check(E.total(T.getState().players[0].tokens) === 10, "Confirmed return preserves the ten-token limit");
+    });
+
     await test("Handbook, original artwork, legal guidance and cancel without spending turn", async () => {
       start();
       check(T.getState().players.length === 4, "Four players default");

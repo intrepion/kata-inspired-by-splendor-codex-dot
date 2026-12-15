@@ -332,3 +332,24 @@ test("restored save can be edited without mutating the input snapshot", () => {
   A.equal(source.players[0].tokens.azure, 0);
   A.equal(source.market[0].length, 4);
 });
+
+test("public action queries handle full state and mandatory patron resolution", () => {
+  const initial = E.create();
+  A.equal(initial.players.length, 4);
+  const s = E.create(420);
+  A.deepEqual(E.actions(s), E.actions(E.view(s, 0)));
+  s.players[0].bonuses = E.bag(4);
+  const awaitingPatron = E.apply(s, {type: "reserve", tier: 1});
+  A.equal(awaitingPatron.phase, "noble");
+  A.deepEqual(E.actions(awaitingPatron), []);
+  const snapshot = structuredClone(awaitingPatron);
+  A.throws(() => E.apply(awaitingPatron, {type: "pass"}), /not legal/);
+  A.throws(() => E.apply(awaitingPatron, {type: "noble", id: "unknown"}), /not legal/);
+  A.deepEqual(awaitingPatron, snapshot);
+});
+
+test("a missing artisan record cannot crash save restoration", () => {
+  const s = E.create(420);
+  s.players[1] = null;
+  A.equal(E.restore(s), null);
+});

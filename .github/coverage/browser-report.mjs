@@ -140,6 +140,23 @@ if(process.argv.includes('--rules-only')){
       throw Error("New match not four players");
     if (errors.length) throw Error(errors.join("\n"));
     await collect();
+    // The production URL uses a separate save key. Broken JSON should recover
+    // before engine validation, without touching an unrelated application's save.
+    await page.evaluate(() => {
+      localStorage.setItem("prism-atelier-v1", "{invalid json");
+      localStorage.setItem("prism-coverage-unrelated", "keep");
+    });
+    await page.goto(base + "/index.html");
+    assert.equal(await page.locator("#welcome").isVisible(), true);
+    assert.match(await page.locator("#save-notice").innerText(), /could not be restored/);
+    assert.equal(await page.evaluate(() => window.PrismTest), undefined);
+    await page.locator("#start").click();
+    await page.locator("#restart").click();
+    await page.locator("#confirm-restart").click();
+    assert.equal(await page.evaluate(() => localStorage.getItem("prism-coverage-unrelated")), "keep");
+    assert.equal(await page.evaluate(() => localStorage.getItem("prism-atelier-v1")), null);
+    assert.deepEqual(errors, []);
+    await collect();
     for(const file of map.files()) {
       const {lines,branches}=map.fileCoverageFor(file).toSummary();
       assert.ok(lines.covered>0,'No browser counters from '+file);
